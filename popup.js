@@ -637,6 +637,30 @@ async function initializePopup() {
     await refreshUI();
   }
 
+  function createOpenLink(url) {
+    const link = document.createElement('a');
+    link.className = 'open-link';
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.title = `Open ${url} in a new tab`;
+    link.setAttribute('aria-label', link.title);
+    // Open a browser tab explicitly, so the site never loads inside the popup.
+    link.addEventListener('click', (event) => {
+      event.preventDefault();
+      chrome.tabs.create({ url });
+    });
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(svgNS, 'path');
+    path.setAttribute('d', 'M9 2h5v5M14 2 7 9M12 9.5V13a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3.5');
+    svg.append(path);
+    link.append(svg);
+    return link;
+  }
+
   function buildResourceItem(
     hash,
     size,
@@ -646,9 +670,7 @@ async function initializePopup() {
     pageBadge = null
   ) {
     const typeStr = (mimeType || 'unknown type').split(';')[0];
-    const label = resourceName
-      ? `${resourceName} (${typeStr}) - ${formatBytes(size)}`
-      : `${typeStr} — ${formatBytes(size)}`;
+    const label = resourceName ? `${resourceName} (${typeStr})` : typeStr;
 
     const li = document.createElement('li');
     li.className = pageBadge
@@ -661,7 +683,13 @@ async function initializePopup() {
 
     const hashDiv = document.createElement('div');
     hashDiv.className = 'hash-value';
-    hashDiv.textContent = label;
+    // The size gets its own line, so a narrow popup never wraps it mid-number.
+    const nameSpan = document.createElement('span');
+    nameSpan.textContent = label;
+    const sizeSpan = document.createElement('span');
+    sizeSpan.className = 'hash-size';
+    sizeSpan.textContent = formatBytes(size);
+    hashDiv.append(nameSpan, sizeSpan);
     textContent.append(hashDiv);
 
     // Badges sit on their own row, so they don't land inline after a short
@@ -697,6 +725,11 @@ async function initializePopup() {
         updateHashesDisplay();
       });
       storerLine.append('Initially stored by: ', storerBtn);
+      // The origin button filters by origin, so opening the site gets its own
+      // icon link.
+      if (/^https?:\/\//.test(storer)) {
+        storerLine.append(createOpenLink(storer));
+      }
       textContent.append(storerLine);
     }
 

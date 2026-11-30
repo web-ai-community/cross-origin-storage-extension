@@ -106,10 +106,15 @@ ul {
 .resource-item .hash-value {
   font-family: ui-monospace, monospace;
   font-size: 0.9em;
-  word-break: break-all;
+  overflow-wrap: anywhere;
   font-weight: bold;
   color: light-dark(#335d9d, #89b4fa);
   margin-bottom: 0.5em;
+}
+
+.resource-item .hash-size {
+  display: block;
+  white-space: nowrap;
 }
 
 .access-times-details {
@@ -997,6 +1002,27 @@ dialog footer {
   font-size: 0.85em;
   color: light-dark(#555, #ccc);
   margin: 0.15em 0 0;
+}
+
+.open-link {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-inline-start: 0.35em;
+  color: light-dark(#1a73e8, #89b4fa);
+}
+
+.open-link:hover {
+  color: light-dark(#0d47a1, #aac4f5);
+}
+
+.open-link svg {
+  width: 1em;
+  height: 1em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .other-origins-details {
