@@ -248,11 +248,21 @@ function documentHeaders() {
   documentHeadersPromise ??= (async () => {
     const none = { ceiling: null, policy: null };
     if (!/^https?:$/.test(location.protocol)) return none;
+    // Firefox's content-script fetch() runs as the extension; content.fetch
+    // runs as the page, like the navigation.
+    const pageFetch = globalThis.content?.fetch?.bind(globalThis.content);
+    // Chrome sends this script's requests to the network, past the page's
+    // service worker. On a page a service worker controls, the navigation's
+    // headers may come from that worker, for example from cos-serviceworker
+    // (https://github.com/tomayac/cos-serviceworker), so main-world.js reads
+    // them through the worker. Page script could forge that answer, the same
+    // price paid below for documents only a service worker serves.
+    if (!pageFetch && navigator.serviceWorker?.controller) {
+      const answer = await askMainWorldForHeaders();
+      if (answer) return answer;
+    }
     try {
-      // Firefox's content-script fetch() runs as the extension; content.fetch
-      // runs as the page, like the navigation.
-      const pageFetch = globalThis.content?.fetch?.bind(globalThis.content) ?? fetch;
-      const response = await pageFetch(location.href, {
+      const response = await (pageFetch ?? fetch)(location.href, {
         cache: 'force-cache',
         credentials: 'include',
       });
