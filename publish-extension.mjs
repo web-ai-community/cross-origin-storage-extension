@@ -399,6 +399,12 @@ async function chromeRequest(token, method, url, what, init = {}) {
   try {
     return await readJsonResponse(response, what);
   } catch (error) {
+    // Google API errors may carry more than `message`, such as `status` and
+    // `details`, which can say why a submission was refused.
+    const { message, code, ...rest } = error.body?.error ?? {};
+    if (Object.keys(rest).length) {
+      error.message += `\nError details: ${JSON.stringify(rest, null, 2)}`;
+    }
     if (error.status === 403 || error.status === 401) {
       error.message +=
         '\nCheck that the service account email is added in the Developer Dashboard (Account section), ' +
