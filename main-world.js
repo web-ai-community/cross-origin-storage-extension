@@ -835,7 +835,7 @@
             // Where Blobs don't survive runtime messaging, `dataChunks` is many
             // 4 MiB ArrayBuffers, and Safari crashes building a File of more
             // than ~1.4 GiB from parts (https://webkit.org/b/330102).
-            return new File(dataChunks, 'file', {
+            return new File(dataChunks, hash.value, {
               type: mimeType,
               lastModified: Date.now(),
             });
@@ -1130,7 +1130,7 @@
           create,
           readFile: async () => {
             const result = await cosRelay('getFileData', { handleId });
-            return new File([result.data], 'file', {
+            return new File([result.data], hashes[i].value, {
               type: result.mimeType,
               lastModified: result.lastModified,
             });
