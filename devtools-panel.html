@@ -1,0 +1,76 @@
+<!--
+  Copyright 2026 Google LLC.
+  SPDX-License-Identifier: Apache-2.0
+-->
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Cross-Origin Storage</title>
+    <link rel="stylesheet" href="devtools-panel.css" />
+  </head>
+  <body>
+    <div class="toolbar" role="toolbar">
+      <button type="button" id="clear">Clear</button>
+      <label><input type="checkbox" id="preserve-log" /> Preserve log</label>
+      <input type="search" id="filter" placeholder="Filter by hash, origin, or result" aria-label="Filter" />
+      <span class="spacer"></span>
+      <span id="implementation" class="implementation"></span>
+    </div>
+    <dl class="report" id="report"></dl>
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" id="tab-resources" aria-selected="true" aria-controls="resources-view">
+        Resources
+      </button>
+      <button type="button" role="tab" id="tab-activity" aria-selected="false" aria-controls="activity-view">
+        Activity
+      </button>
+    </div>
+    <div class="split">
+      <div class="grid">
+        <div id="resources-view" role="tabpanel" aria-labelledby="tab-resources">
+          <table>
+            <thead>
+              <tr>
+                <th>Hash</th>
+                <th class="number">Size</th>
+                <th>Content type</th>
+                <th>Stored</th>
+                <th class="number">Served</th>
+                <th class="number">Misses</th>
+                <th>Shared with</th>
+                <th>Public Hash List</th>
+                <th>Origins</th>
+              </tr>
+            </thead>
+            <tbody id="resources"></tbody>
+          </table>
+        </div>
+        <div id="activity-view" role="tabpanel" aria-labelledby="tab-activity" hidden>
+          <table>
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Operation</th>
+                <th>Hash</th>
+                <th>Result</th>
+                <th class="number">Size</th>
+                <th>Origin</th>
+                <th>Initiator</th>
+              </tr>
+            </thead>
+            <tbody id="activity"></tbody>
+          </table>
+        </div>
+        <div class="empty" id="empty">
+          <p>Recording Cross-Origin Storage activity.</p>
+          <p>Reload the page to record what it does while it loads.</p>
+        </div>
+      </div>
+      <aside class="details" id="details" aria-label="Details">
+        <p class="placeholder">Select a row to see its details.</p>
+      </aside>
+    </div>
+    <script type="module" src="devtools-panel.js"></script>
+  </body>
+</html>

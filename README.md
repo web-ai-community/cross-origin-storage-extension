@@ -591,6 +591,42 @@ network fetch. Write it exactly as shown [above](#fetch-integration) and it
 degrades on its own. The same is true of the extension with the option
 switched off, which is its default state.
 
+## Debugging in DevTools
+
+The extension adds a **Cross-Origin Storage** panel to DevTools. It records
+what the inspected page does with `navigator.crossOriginStorage` from the
+moment DevTools opens, the way the Network panel records requests, so reload
+the page to see what it does while it loads. **Preserve log** keeps the
+recording across navigations.
+
+- **Report:** files stored, data stored, times served, data served, misses,
+  and errors.
+- **Resources:** one row per hash, with its size, content type, whether the
+  page stored it, how often it was served and missed, who it was shared with,
+  whether it is on the Public Hash List, and the origins that used it.
+- **Activity:** every `getFileHandle()`, write, and `getFile()` in order, with
+  its result (hit, miss, stored, aborted, or the error), size, frame origin,
+  and the page's own call stack. A write shows as pending from the moment the
+  page closes the stream until it is stored, for example while the polyfill
+  waits for the user to interact with the page before it stores a file with
+  `origins: '*'`.
+- **Details:** selecting a row shows everything known about it, including how
+  many bytes a hit saved, and the full hash to copy.
+
+The panel works the same whether the browser implements Cross-Origin Storage
+or the extension's polyfill does. `devtools-recorder.js` wraps the API the
+page calls, in every frame, after `main-world.js` has either installed the
+polyfill or stepped aside for the browser's own implementation. So the panel
+shows only what pages do, and the extension's own copies when
+[moving to native Cross-Origin Storage](#moving-to-native-cross-origin-storage)
+don't appear. The top of the panel says which implementation is in use.
+
+The recorder sees the imperative API. Two cases go unrecorded: the
+declarative integrations (HTML, CSS, `import`, and `fetch()`), which don't go
+through it, and workers, which content scripts don't reach. Writes piped into
+a writable stream with `pipeTo()` are recorded, but without their size, since
+the bytes never pass through `write()`.
+
 ## Privacy mitigations
 
 A cache shared across sites lets one site learn about the files other sites
