@@ -606,7 +606,10 @@ recording across navigations.
   whether it is on the Public Hash List, and the origins that used it.
 - **Activity:** every `getFileHandle()`, write, and `getFile()` in order, with
   its result (hit, miss, stored, aborted, or the error), size, frame origin,
-  and the page's own call stack.
+  and the page's own call stack. A write shows as pending from the moment the
+  page closes the stream until it is stored, for example while the polyfill
+  waits for the user to interact with the page before it stores a file with
+  `origins: '*'`.
 - **Details:** selecting a row shows everything known about it, including how
   many bytes a hit saved, and the full hash to copy.
 

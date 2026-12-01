@@ -203,6 +203,11 @@ tbody tr[aria-selected='true'] {
   color: var(--error);
 }
 
+.result-pending {
+  color: var(--dim);
+  font-style: italic;
+}
+
 .empty {
   padding: 24px;
   text-align: center;

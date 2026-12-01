@@ -22,6 +22,7 @@ const RESULTS = {
   ok: 'OK',
   stored: 'Stored',
   aborted: 'Aborted',
+  pending: 'Pending',
 };
 
 const IMPLEMENTATIONS = {

@@ -47,6 +47,8 @@
       .filter((line) => line && !extensionFrame.test(line))
       .slice(0, 10);
 
+  // An event that later replaces an earlier one, such as a write that has
+  // finished, passes the earlier event's `id`.
   const emit = (event) => {
     try {
       post(
@@ -141,12 +143,31 @@
   // Streams that came from a COS handle, with what is known about each write.
   const tracked = new WeakMap();
 
+  // A write shows as pending from the moment the page closes the stream, or
+  // pipes into it, until it is stored or fails. The polyfill holds a write
+  // with origins '*' until the user interacts with the page, for example.
+  const startWrite = (stream) => {
+    const write = tracked.get(stream);
+    if (!write || write.done || write.pending) return;
+    write.pending = true;
+    emit({
+      type: 'store',
+      id: write.id,
+      ...write.hash,
+      origins: write.origins,
+      result: 'pending',
+      size: write.piped ? null : write.bytes,
+      initiator: write.initiator,
+    });
+  };
+
   const finishWrite = (stream, result, error) => {
     const write = tracked.get(stream);
     if (!write || write.done) return;
     write.done = true;
     emit({
       type: 'store',
+      id: write.id,
       ...write.hash,
       origins: write.origins,
       result,
@@ -215,6 +236,7 @@
         },
         close: {
           value: function close() {
+            startWrite(stream);
             return watch(stream, writerClose.apply(this, arguments), () =>
               finishWrite(stream, 'stored')
             );
@@ -237,6 +259,7 @@
 
   wrapMethod(WritableStream.prototype, 'close', (original) =>
     function () {
+      startWrite(this);
       const result = original.apply(this, arguments);
       return tracked.has(this)
         ? watch(this, result, () => finishWrite(this, 'stored'))
@@ -259,6 +282,7 @@
       const write = tracked.get(destination);
       if (!write) return result;
       write.piped = true;
+      startWrite(destination);
       return watch(destination, result, () => {
         if (!options?.preventClose) finishWrite(destination, 'stored');
       });
@@ -324,6 +348,7 @@
             return originalCreateWritable.apply(this, arguments).then(
               (stream) => {
                 tracked.set(stream, {
+                  id: `${frameToken}-write-${++counter}`,
                   hash,
                   origins,
                   bytes: 0,

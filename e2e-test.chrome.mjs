@@ -593,6 +593,7 @@ async function main() {
       const expected = [
         ['lookup', 'miss', undefined],
         ['create', 'ok', undefined],
+        ['store', 'pending', size],
         ['store', 'stored', size],
         ['lookup', 'hit', undefined],
         ['read', 'ok', size],
@@ -604,6 +605,8 @@ async function main() {
       if (JSON.stringify(actual) !== JSON.stringify(expected)) {
         problems.push(`sequence ${JSON.stringify(actual)}`);
       }
+      const [pending, stored] = events.filter((e) => e.type === 'store');
+      if (pending?.id !== stored?.id) problems.push('the stored write does not replace the pending one');
       for (const e of events) {
         if (e.hash !== hash || e.algorithm !== 'SHA-256') problems.push(`hash ${e.algorithm} ${e.hash}`);
         if (e.origin !== `http://a.test:${PORT}` || e.frameId !== 0) {
@@ -619,7 +622,7 @@ async function main() {
         status: problems.length ? 'fail' : 'pass',
         detail: problems.length
           ? problems.slice(0, 4).join('; ')
-          : 'miss, store, hit, read, and an aborted write, each with its hash, frame, and initiator',
+          : 'miss, pending and stored write, hit, read, and an aborted write, each with its hash, frame, and initiator',
       });
     } catch (err) {
       devtoolsResults.push({ label, status: 'fail', detail: err.message.split('\n')[0] });

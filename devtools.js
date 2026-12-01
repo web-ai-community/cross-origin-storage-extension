@@ -15,6 +15,13 @@ const log = {
   preserveLog: false,
   listeners: new Set(),
   add(entry) {
+    // A write that finishes replaces the pending entry it reported first.
+    const index = this.entries.findLastIndex((existing) => existing.id === entry.id);
+    if (index !== -1) {
+      this.entries[index] = entry;
+      for (const listener of this.listeners) listener({ type: 'update', entry });
+      return;
+    }
     this.entries.push(entry);
     if (this.entries.length > MAX_ENTRIES) {
       this.entries.splice(0, this.entries.length - MAX_ENTRIES);
