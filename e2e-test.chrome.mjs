@@ -541,6 +541,93 @@ async function main() {
     await page.close();
   }
 
+  // ── DevTools panel recording ──────────────────────────────────────────────
+
+  // devtools-recorder.js reports each operation a page performs, content.js
+  // relays it, and the background hands it to the DevTools page connected
+  // for that tab. An extension page stands in for the DevTools page here.
+  console.log('\nChecking DevTools panel recording…');
+  const devtoolsResults = [];
+  {
+    const label = '[DevTools] Operations reach the panel connected for the tab';
+    const page = await context.newPage();
+    const panelPage = await context.newPage();
+    try {
+      await page.goto(`http://a.test:${PORT}/test-legacy.html`, { waitUntil: 'load' });
+      const pageUrl = page.url();
+      const tabId = await sw.evaluate(
+        async (url) => (await chrome.tabs.query({})).find((tab) => tab.url === url)?.id,
+        pageUrl
+      );
+      await panelPage.goto(`chrome-extension://${new URL(sw.url()).host}/devtools-panel.html`, {
+        waitUntil: 'load',
+      });
+      await panelPage.evaluate((tabId) => {
+        window.recorded = [];
+        const port = chrome.runtime.connect({ name: 'cos-devtools' });
+        port.postMessage({ tabId });
+        port.onMessage.addListener((message) => window.recorded.push(message.event));
+      }, tabId);
+      const body = `devtools recording ${Date.now()}`;
+      await page.evaluate(async (body) => {
+        const cos = navigator.crossOriginStorage;
+        const value = [
+          ...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body))),
+        ]
+          .map((b) => b.toString(16).padStart(2, '0'))
+          .join('');
+        const hash = { algorithm: 'SHA-256', value };
+        await cos.getFileHandle(hash).catch(() => {});
+        const writable = await (await cos.getFileHandle(hash, { create: true })).createWritable();
+        await writable.write(body);
+        await writable.close();
+        await (await cos.getFileHandle(hash)).getFile();
+        const aborted = await (await cos.getFileHandle(hash, { create: true })).createWritable();
+        await aborted.write('partial');
+        await aborted.abort();
+      }, body);
+      await new Promise((r) => setTimeout(r, 1000));
+      const events = await panelPage.evaluate(() => window.recorded);
+      const hash = sha256Hex(body);
+      const size = Buffer.byteLength(body);
+      const expected = [
+        ['lookup', 'miss', undefined],
+        ['create', 'ok', undefined],
+        ['store', 'stored', size],
+        ['lookup', 'hit', undefined],
+        ['read', 'ok', size],
+        ['create', 'ok', undefined],
+        ['store', 'aborted', 7],
+      ];
+      const actual = events.map((e) => [e.type, e.result, e.size ?? undefined]);
+      const problems = [];
+      if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+        problems.push(`sequence ${JSON.stringify(actual)}`);
+      }
+      for (const e of events) {
+        if (e.hash !== hash || e.algorithm !== 'SHA-256') problems.push(`hash ${e.algorithm} ${e.hash}`);
+        if (e.origin !== `http://a.test:${PORT}` || e.frameId !== 0) {
+          problems.push(`frame ${e.origin} ${e.frameId}`);
+        }
+        if (e.implementation !== 'polyfill') problems.push(`implementation ${e.implementation}`);
+        if (!e.initiator?.length) problems.push(`no initiator for ${e.type}`);
+      }
+      const read = events.find((e) => e.type === 'read');
+      if (read?.mimeType !== 'text/plain') problems.push(`content type ${read?.mimeType}`);
+      devtoolsResults.push({
+        label,
+        status: problems.length ? 'fail' : 'pass',
+        detail: problems.length
+          ? problems.slice(0, 4).join('; ')
+          : 'miss, store, hit, read, and an aborted write, each with its hash, frame, and initiator',
+      });
+    } catch (err) {
+      devtoolsResults.push({ label, status: 'fail', detail: err.message.split('\n')[0] });
+    }
+    await panelPage.close();
+    await page.close();
+  }
+
   // ── No records without bytes ──────────────────────────────────────────────
 
   // A create request that's never written, or one written with no bytes,
@@ -961,7 +1048,7 @@ async function main() {
 
   console.log('\n── Test Results ──────────────────────────────────────');
   let passed = 0, failed = 0;
-  for (const r of [...installResults, ...results, ...legacyResults, ...popupResults, ...concurrencyResults, ...emptyResults, ...keyingResults, ...mitigationResults]) {
+  for (const r of [...installResults, ...results, ...legacyResults, ...popupResults, ...concurrencyResults, ...devtoolsResults, ...emptyResults, ...keyingResults, ...mitigationResults]) {
     if (r.status === 'n/a') continue;
     const icon = r.status === 'pass' ? '✅' : '❌';
     console.log(`${icon} [${r.status}] ${r.label}`);

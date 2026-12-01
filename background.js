@@ -791,6 +791,27 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   delete tabDocumentIds[tabId];
 });
 
+// DevTools panels, by inspected tab. devtools.js connects when DevTools opens
+// for a tab and receives every operation devtools-recorder.js reports from
+// that tab's frames, also while the panel itself is hidden.
+const devtoolsPorts = new Map();
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== 'cos-devtools' || !fromExtensionPage(port.sender)) return;
+  let tabId;
+  port.onMessage.addListener((message) => {
+    if (typeof message?.tabId !== 'number' || tabId !== undefined) return;
+    tabId = message.tabId;
+    if (!devtoolsPorts.has(tabId)) devtoolsPorts.set(tabId, new Set());
+    devtoolsPorts.get(tabId).add(port);
+  });
+  port.onDisconnect.addListener(() => {
+    const ports = devtoolsPorts.get(tabId);
+    ports?.delete(port);
+    if (ports?.size === 0) devtoolsPorts.delete(tabId);
+  });
+});
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   (async () => {
     cache = await cachePromise;
@@ -1241,6 +1262,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           responseData = {
             publicHashListEnabled: !!result.publicHashListEnabled,
           };
+          break;
+        }
+        case 'devtoolsEvent': {
+          // An operation devtools-recorder.js saw a page perform, relayed by
+          // content.js. Only an open DevTools panel for the tab keeps it.
+          const ports = devtoolsPorts.get(sender.tab?.id);
+          if (ports && data) {
+            const event = {
+              ...data,
+              frameId: sender.frameId,
+              documentId: sender.documentId,
+            };
+            for (const port of ports) port.postMessage({ type: 'event', event });
+          }
+          responseData = { recorded: Boolean(ports) };
           break;
         }
         case 'getPublicHashListProgress': {

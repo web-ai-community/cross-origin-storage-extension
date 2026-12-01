@@ -1,0 +1,277 @@
+/* Copyright 2026 Google LLC.
+   SPDX-License-Identifier: Apache-2.0 */
+
+/* Sized and colored after DevTools' own panels. devtools-panel.js sets
+   color-scheme from DevTools' theme, which light-dark() follows. */
+:root {
+  color-scheme: light dark;
+  --background: light-dark(#ffffff, #202124);
+  --toolbar: light-dark(#f1f3f4, #292a2d);
+  --border: light-dark(#cacdd1, #494c50);
+  --text: light-dark(#1f1f1f, #e3e3e3);
+  --dim: light-dark(#5f6368, #9aa0a6);
+  --row-alt: light-dark(#f5f5f5, #262729);
+  --selected: light-dark(#cfe8fc, #0e3c63);
+  --hit: light-dark(#137333, #81c995);
+  --miss: light-dark(#b06000, #fdd663);
+  --error: light-dark(#c5221f, #f28b82);
+  --accent: light-dark(#1a73e8, #8ab4f8);
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--background);
+  color: var(--text);
+  font: 12px system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 6px;
+  min-height: 26px;
+  background: var(--toolbar);
+  border-bottom: 1px solid var(--border);
+}
+
+.toolbar button {
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 1px 8px;
+  cursor: pointer;
+}
+
+.toolbar label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+#filter {
+  flex: 0 1 240px;
+  min-width: 80px;
+  padding: 1px 6px;
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.implementation {
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.report {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 4px 16px;
+  margin: 0;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.report div {
+  display: flex;
+  gap: 8px;
+}
+
+.report dt {
+  color: var(--dim);
+}
+
+.report dd {
+  margin: 0;
+}
+
+.tabs {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+  background: var(--toolbar);
+}
+
+.tabs button {
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: 4px 12px;
+  cursor: pointer;
+}
+
+.tabs button[aria-selected='true'] {
+  border-bottom-color: var(--accent);
+  color: var(--accent);
+}
+
+.split {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+.grid {
+  flex: 1;
+  overflow: auto;
+  position: relative;
+  min-width: 0;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  text-align: start;
+  padding: 2px 6px;
+  border-inline-end: 1px solid var(--border);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 320px;
+}
+
+th {
+  position: sticky;
+  top: 0;
+  background: var(--toolbar);
+  border-bottom: 1px solid var(--border);
+  font-weight: normal;
+}
+
+tbody tr:nth-child(even) {
+  background: var(--row-alt);
+}
+
+tbody tr {
+  cursor: default;
+}
+
+tbody tr[aria-selected='true'] {
+  background: var(--selected);
+}
+
+.number {
+  text-align: end;
+}
+
+.dim,
+.navigation td {
+  color: var(--dim);
+}
+
+.navigation td {
+  font-style: italic;
+}
+
+.hash {
+  font-family: ui-monospace, monospace;
+}
+
+.result-hit,
+.result-stored {
+  color: var(--hit);
+}
+
+.result-miss,
+.result-aborted {
+  color: var(--miss);
+}
+
+.result-error {
+  color: var(--error);
+}
+
+.empty {
+  padding: 24px;
+  text-align: center;
+  color: var(--dim);
+}
+
+.details {
+  width: 40%;
+  min-width: 260px;
+  max-width: 560px;
+  overflow: auto;
+  border-inline-start: 1px solid var(--border);
+  padding: 8px 12px;
+}
+
+.details .placeholder {
+  color: var(--dim);
+}
+
+.details dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 0;
+}
+
+.details dt {
+  color: var(--dim);
+}
+
+.details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.details ul {
+  margin: 0;
+  padding-inline-start: 16px;
+}
+
+.details pre {
+  margin: 0;
+  font: 11px ui-monospace, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.details button {
+  margin-inline-start: 6px;
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0 6px;
+  cursor: pointer;
+}
+
+/* DevTools docked to the side leaves little width, so the details go below
+   the table there. */
+@media (max-width: 800px) {
+  .split {
+    flex-direction: column;
+  }
+
+  .details {
+    width: auto;
+    max-width: none;
+    min-width: 0;
+    max-height: 45%;
+    border-inline-start: none;
+    border-top: 1px solid var(--border);
+  }
+}

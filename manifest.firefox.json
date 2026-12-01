@@ -4,6 +4,7 @@
   "version": "0.1.45",
   "description": "Implements the proposed Cross-Origin Storage API for sharing files across sites with consent.",
   "options_page": "options.html",
+  "devtools_page": "devtools.html",
   "permissions": ["storage", "unlimitedStorage", "alarms", "tabs"],
   "host_permissions": ["https://raw.githubusercontent.com/*"],
   "background": {
@@ -16,7 +17,7 @@
   "content_scripts": [
     {
       "matches": ["https://*/*", "http://localhost/*", "http://*.test/*", "http://*.a.test/*"],
-      "js": ["main-world.js"],
+      "js": ["main-world.js", "devtools-recorder.js"],
       "run_at": "document_start",
       "world": "MAIN",
       "all_frames": true

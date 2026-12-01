@@ -53,6 +53,12 @@ COMMON_FILES=(
   "privacy-mitigations.js"
   "migration.html"
   "migration.js"
+  "devtools.html"
+  "devtools.js"
+  "devtools-panel.html"
+  "devtools-panel.js"
+  "devtools-panel.css"
+  "devtools-recorder.js"
 )
 
 FILES_TO_ZIP=("${COMMON_FILES[@]}")

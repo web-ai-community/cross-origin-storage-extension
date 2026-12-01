@@ -463,6 +463,16 @@ window.addEventListener('message', (event) => {
   });
 });
 
+// Forwards what devtools-recorder.js saw the page do to the DevTools panel.
+// The recorder runs whether the browser or the polyfill provides the API, and
+// so does this relay.
+window.addEventListener('message', (event) => {
+  if (event.source !== window || event.data?.source !== 'cos-devtools-event') return;
+  chrome.runtime.sendMessage({ action: 'devtoolsEvent', data: event.data.event }, () => {
+    void chrome.runtime.lastError;
+  });
+});
+
 window.addEventListener('message', async (event) => {
   if (
     event.source !== window ||
