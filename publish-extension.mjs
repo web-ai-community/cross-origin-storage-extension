@@ -1066,17 +1066,24 @@ async function submitSafariPlatform(app, plan, platform, releaseNotes) {
 // an editable state, so this release can replace it.
 const CANCELLABLE_SUBMISSION_STATES = ['WAITING_FOR_REVIEW', 'IN_REVIEW', 'UNRESOLVED_ISSUES'];
 
-async function cancelSafariReviews(app, keys) {
+// A dry run only reports the submissions it would cancel, and returns the
+// catalog as it would look afterwards, so the rest of the dry run can plan.
+async function cancelSafariReviews(catalog, keys, dryRun) {
   let cancelled = 0;
   for (const key of keys) {
     const { asc, label } = SAFARI_PLATFORMS[key];
     const submissions = await ascRequest(
       'GET',
-      `/v1/reviewSubmissions?filter[app]=${app.id}&filter[platform]=${asc}` +
+      `/v1/reviewSubmissions?filter[app]=${catalog.app.id}&filter[platform]=${asc}` +
         `&filter[state]=${CANCELLABLE_SUBMISSION_STATES.join(',')}`,
       `Looking for a ${label} submission in review`
     );
     for (const submission of submissions.data || []) {
+      if (dryRun) {
+        console.log(`    ${label}: would take submission out of review (now ${submission.attributes?.state}).`);
+        cancelled++;
+        continue;
+      }
       await ascRequest('PATCH', `/v1/reviewSubmissions/${submission.id}`, `Taking ${label} out of review`, {
         data: { type: 'reviewSubmissions', id: submission.id, attributes: { canceled: true } },
       });
@@ -1087,6 +1094,17 @@ async function cancelSafariReviews(app, keys) {
   if (cancelled === 0) {
     console.log('    Nothing was in review.');
     return;
+  }
+  if (dryRun) {
+    const platforms = new Set(keys.map((key) => SAFARI_PLATFORMS[key].asc));
+    return {
+      ...catalog,
+      versions: catalog.versions.map((v) =>
+        platforms.has(v.platform) && CANCELLABLE_SUBMISSION_STATES.includes(v.state)
+          ? { ...v, state: 'DEVELOPER_REJECTED' }
+          : v
+      ),
+    };
   }
   // App Store Connect takes a moment to hand the versions back.
   const deadline = Date.now() + 5 * 60_000;
@@ -1164,9 +1182,9 @@ async function publishSafari(options) {
   if (options.status) return;
 
   if (options.cancelReview) {
-    console.log('==> Taking the version(s) in review out of review');
+    console.log(`==> ${options.dryRun ? 'Checking for' : 'Taking out of review'} the version(s) in review`);
     const keys = options.platform === 'both' ? ['macos', 'ios'] : [options.platform];
-    catalog = (await cancelSafariReviews(catalog.app, keys)) ?? catalog;
+    catalog = (await cancelSafariReviews(catalog, keys, options.dryRun)) ?? catalog;
   }
 
   const plan = planSafariRelease(catalog, options);
