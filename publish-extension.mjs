@@ -75,6 +75,7 @@ import {
   createSign,
   randomUUID,
   sign,
+  X509Certificate,
 } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -1108,6 +1109,54 @@ async function cancelSafariReviews(app, keys) {
   }
 }
 
+// Xcode's automatic signing creates a development certificate on a machine
+// that has none, and Apple allows only a few per account. A GitHub-hosted
+// runner starts with an empty keychain and is thrown away after the run,
+// taking the certificate's private key with it, so every cloud release would
+// leave one more certificate nothing can use. This revokes the development
+// certificates whose keys are in this runner's keychain, which are exactly
+// the ones this run created. Development certificates only sign local
+// builds: App Store builds are re-signed for distribution, so revoking them
+// leaves uploaded and released builds untouched. Self-hosted runners and
+// your own Mac keep their keychains, so nothing is revoked there.
+async function revokeRunnerCertificates() {
+  if (process.env.RUNNER_ENVIRONMENT !== 'github-hosted') return;
+  let pems;
+  try {
+    pems = execFileSync('security', ['find-certificate', '-a', '-c', 'Development', '-p'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+  } catch {
+    return; // No development certificate in the keychain: none was created.
+  }
+  // Apple and OpenSSL disagree on leading zeros, so serials compare without.
+  const serial = (value) => value.toUpperCase().replace(/^0+/, '');
+  const local = new Set(
+    (pems.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g) || []).map((pem) =>
+      serial(new X509Certificate(pem).serialNumber)
+    )
+  );
+  if (!local.size) return;
+  console.log('==> Revoking the development certificate(s) this runner created');
+  try {
+    const { data } = await ascGetAll(
+      '/v1/certificates?limit=200&fields[certificates]=serialNumber,certificateType,displayName',
+      'Listing certificates'
+    );
+    for (const certificate of data) {
+      const { serialNumber, certificateType, displayName } = certificate.attributes;
+      if (!certificateType?.includes('DEVELOPMENT') || !local.has(serial(serialNumber))) continue;
+      await ascRequest('DELETE', `/v1/certificates/${certificate.id}`, `Revoking certificate ${serialNumber}`);
+      console.log(`    Revoked ${displayName} (${serialNumber}).`);
+    }
+  } catch (error) {
+    // The release itself is done; a leftover certificate only matters once
+    // the account reaches Apple's limit.
+    console.warn(`Warning: could not revoke this runner's development certificates: ${error.message}`);
+  }
+}
+
 async function publishSafari(options) {
   console.log('==> Authenticating with App Store Connect');
   let catalog = await fetchSafariCatalog();
@@ -1155,6 +1204,8 @@ async function publishSafari(options) {
         'upload-safari-build.sh failed; see its output above. If one platform did upload, submit it with ' +
           `--skip-build --platform <macos|ios> --marketing-version ${plan.marketingVersion}.`
       );
+    } finally {
+      await revokeRunnerCertificates();
     }
   }
 

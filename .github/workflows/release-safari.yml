@@ -7,6 +7,10 @@
 # on your own Mac. The runner image comes with iOS Simulator runtimes, which
 # the iOS archive step needs for asset catalog compilation.
 #
+# The runner has no signing certificate, so Xcode creates a development
+# certificate on each run. Its key is gone once the runner is, so the release
+# revokes it at the end, before the account reaches Apple's limit.
+#
 # Needs the repository secret ASC_API_KEY: the contents of the App Store
 # Connect API key file (AuthKey_<KEY_ID>.p8). The key ID, issuer ID, and team
 # ID default to this project's values in the scripts.
