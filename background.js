@@ -354,6 +354,7 @@ const EXTENSION_PAGE_ACTIONS = new Set([
   'recordResourceMetadata',
   'getPublicHashListStatus',
   'getPublicHashListProgress',
+  'getHashUsage',
   'resetMitigationBudgets',
 ]);
 
@@ -1277,6 +1278,32 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             for (const port of ports) port.postMessage({ type: 'event', event });
           }
           responseData = { recorded: Boolean(ports) };
+          break;
+        }
+        case 'getHashUsage': {
+          // Every origin on record as having used each of the DevTools
+          // panel's `hashes`, across all tabs and past sessions: when each
+          // last used it, how often (up to the access history's limit), and
+          // whether it stored the bytes. Keyed by hash value, like the
+          // records themselves.
+          const { hashes = [] } = data || {};
+          const usage = {};
+          for (const hash of hashes.slice(0, 1000)) {
+            if (typeof hash !== 'string') continue;
+            const storers = new Set(resourceManager.getStoringOrigins(hash));
+            const origins = new Set([...resourceManager.getOriginsByHash(hash), ...storers]);
+            usage[hash] = [...origins].map((origin) => {
+              const history = resourceManager.getAccessHistory(origin, hash);
+              return {
+                origin,
+                lastAccess: history[0] ?? null,
+                accesses: history.length,
+                capped: history.length >= resourceManager.historyLimit,
+                stored: storers.has(origin),
+              };
+            });
+          }
+          responseData = usage;
           break;
         }
         case 'getPublicHashListProgress': {

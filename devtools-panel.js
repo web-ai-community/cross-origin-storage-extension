@@ -34,9 +34,20 @@ let log = null;
 let view = 'resources';
 let selected = null;
 let renderQueued = false;
+// The column each view is sorted by, as { column, ascending }, or null for the
+// default order: the most recently used resource first, activity by time.
+const sorting = { resources: null, activity: null };
 // Public Hash List status by hash value: true, false, or 'unavailable'.
 const publicHashList = new Map();
 let publicHashListPending = false;
+// What the extension has on record about which origins used each hash, by
+// hash value, from all tabs and past sessions. Only the polyfill keeps such
+// records: the browser's own implementation keeps its own and does not share
+// them. Asked for again whenever the log changes, since the page's own
+// operations add to it.
+const usage = new Map();
+let usagePending = false;
+let usageStale = true;
 
 // Sizes the way DevTools formats them: decimal units, one decimal place below
 // 100 of a unit.
@@ -75,17 +86,48 @@ function resultLabel(event) {
   return event.result === 'error' ? event.errorName || 'Error' : RESULTS[event.result] || event.result;
 }
 
-// The first frame of the page's own stack, as `function (file:line:column)`.
-function initiatorLabel(event) {
-  const line = event.initiator?.[0];
-  if (!line) return '';
+// One line of a V8 stack trace, `at function (url:line:column)`, as a short
+// label and, where it has one, the place in the source it points to.
+function parseFrame(line) {
   const match = /^at (?:(.*?) \()?(.*?)\)?$/.exec(line);
-  if (!match) return line;
-  const [, name, location] = match;
+  if (!match) return { label: line };
+  let [, name, location] = match;
+  // An async frame without a function name, `at async url:line:column`.
+  if (!name && location.startsWith('async ')) location = location.slice('async '.length);
   // The file name, or for an inline script, the page it is in.
   let file = location.replace(/^.*\//, '');
   if (file.startsWith(':')) file = location.replace(/^[a-z-]+:\/\//, '');
-  return name ? `${name} (${file})` : file;
+  const label = name ? `${name} (${file})` : file;
+  const position = /^(.*):(\d+):(\d+)$/.exec(location);
+  if (!position) return { label };
+  const [, url, lineNumber, columnNumber] = position;
+  return { label, url, lineNumber: Number(lineNumber), columnNumber: Number(columnNumber) };
+}
+
+// The first frame of the page's own stack, as `function (file:line:column)`.
+function initiatorLabel(event) {
+  const line = event.initiator?.[0];
+  return line ? parseFrame(line).label : '';
+}
+
+// A frame as a link that opens its source in the Sources panel.
+// `openResource()` counts lines and columns from 0, stack traces from 1.
+// Browsers without it get the frame as plain text.
+function frameLink(frame, text = frame.label) {
+  if (!frame.url || typeof chrome.devtools?.panels?.openResource !== 'function') {
+    return document.createTextNode(text);
+  }
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'link';
+  button.textContent = text;
+  button.title = `${frame.url}:${frame.lineNumber}:${frame.columnNumber}`;
+  button.addEventListener('click', (event) => {
+    // Opens the source without also selecting the row.
+    event.stopPropagation();
+    chrome.devtools.panels.openResource(frame.url, frame.lineNumber - 1, frame.columnNumber - 1);
+  });
+  return button;
 }
 
 // One row per hash, folding together everything the page did with it.
@@ -103,8 +145,8 @@ function resources(events) {
         size: null,
         mimeType: '',
         sniffed: false,
-        stored: 0,
-        storedBy: new Set(),
+        writes: 0,
+        writtenBy: new Set(),
         served: 0,
         servedTo: new Map(),
         misses: 0,
@@ -128,8 +170,8 @@ function resources(events) {
       resource.sharing = event.origins;
     }
     if (event.type === 'store' && event.result === 'stored') {
-      resource.stored++;
-      resource.storedBy.add(event.origin);
+      resource.writes++;
+      resource.writtenBy.add(event.origin);
       if (event.size !== null && event.size !== undefined) resource.size = event.size;
     }
     if (event.type === 'read' && event.result === 'ok') {
@@ -141,6 +183,50 @@ function resources(events) {
     }
   }
   return [...byHash.values()].sort((a, b) => b.last - a.last);
+}
+
+// What each sortable column sorts by. See `sorting`.
+const SORT_KEYS = {
+  resources: {
+    hash: (r) => `${r.algorithm} ${r.hash}`,
+    size: (r) => r.size,
+    type: (r) => r.mimeType,
+    writes: (r) => r.writes,
+    served: (r) => r.served,
+    misses: (r) => r.misses,
+    sharing: (r) => describeSharing(r.sharing),
+    phl: (r) => phlLabel(r),
+    usedBy: (r) => usage.get(r.hash)?.length,
+    origins: (r) => [...r.origins].join(', '),
+  },
+  activity: {
+    time: (e) => e.time,
+    operation: (e) => OPERATIONS[e.type] || e.type,
+    hash: (e) => `${e.algorithm} ${e.hash}`,
+    result: (e) => resultLabel(e),
+    size: (e) => e.size,
+    origin: (e) => e.origin,
+    initiator: (e) => initiatorLabel(e),
+  },
+};
+
+// Missing values sort before all others, as in DevTools' data grids.
+function compareValues(a, b) {
+  const aMissing = a === null || a === undefined || a === '';
+  const bMissing = b === null || b === undefined || b === '';
+  if (aMissing || bMissing) return bMissing - aMissing;
+  if (typeof a === 'number' && typeof b === 'number') return a - b;
+  return String(a).localeCompare(String(b), undefined, { numeric: true });
+}
+
+// Sorts by the column the user picked, if any. The sort is stable, so equal
+// values keep their default order.
+function sorted(items, name) {
+  const sort = sorting[name];
+  if (!sort) return items;
+  const key = SORT_KEYS[name][sort.column];
+  const direction = sort.ascending ? 1 : -1;
+  return [...items].sort((a, b) => direction * compareValues(key(a), key(b)));
 }
 
 function matchesFilter(text) {
@@ -177,6 +263,47 @@ function phlLabel(resource) {
   return 'Checking…';
 }
 
+function isNative() {
+  return log?.entries.findLast((e) => e.implementation)?.implementation === 'native';
+}
+
+function usedByLabel(resource) {
+  if (isNative()) return '—';
+  return usage.get(resource.hash)?.length.toString() ?? '';
+}
+
+// Each origin the extension has on record for the resource, the most recent
+// first, as `origin`, then whether it stored the file and when it last used
+// it.
+function usedByDetails(resource) {
+  if (isNative()) return "Not available with the browser's built-in API";
+  const origins = usage.get(resource.hash);
+  if (!origins) return 'Checking…';
+  if (!origins.length) return 'None on record';
+  // The origin the inspected tab is on now. With the log preserved, the
+  // resource may also have been used by pages the tab was on before.
+  const navigation = log.entries.findLast((e) => e.type === 'navigation');
+  let current = [...resource.origins].at(-1);
+  try {
+    if (navigation) current = new URL(navigation.url).origin;
+  } catch {
+    // Keeps the last origin that used the resource.
+  }
+  const items = [...origins]
+    .sort((a, b) => String(b.lastAccess ?? '').localeCompare(String(a.lastAccess ?? '')))
+    .map((entry) => {
+      const notes = [];
+      if (entry.origin === current) notes.push('this page');
+      if (entry.stored) notes.push('stored it');
+      if (entry.lastAccess) {
+        const times = `${entry.accesses}${entry.capped ? '+' : ''}×`;
+        notes.push(`last used ${new Date(entry.lastAccess).toLocaleString()}, ${times}`);
+      }
+      return notes.length ? `${entry.origin} (${notes.join(', ')})` : entry.origin;
+    });
+  return bulletList(items);
+}
+
 function renderReport(events, list) {
   const stores = events.filter((e) => e.type === 'store' && e.result === 'stored');
   const hits = events.filter((e) => e.type === 'lookup' && e.result === 'hit');
@@ -204,7 +331,7 @@ function renderReport(events, list) {
 }
 
 function renderResources(list) {
-  const rows = list
+  const rows = sorted(list, 'resources')
     .filter((r) =>
       matchesFilter([r.algorithm, r.hash, r.mimeType, ...r.origins, describeSharing(r.sharing)].join(' '))
     )
@@ -215,12 +342,13 @@ function renderResources(list) {
           cell(`${r.algorithm} ${shortHash(r.hash)}`, 'hash'),
           cell(formatBytes(r.size), 'number'),
           cell(r.mimeType || '—', r.mimeType ? '' : 'dim'),
-          cell(r.stored ? '✓' : ''),
+          cell(String(r.writes), 'number'),
           cell(String(r.served), 'number'),
           cell(String(r.misses), 'number'),
-          cell(describeSharing(r.sharing), r.sharing === undefined && !r.stored ? 'dim' : ''),
+          cell(describeSharing(r.sharing), r.sharing === undefined && !r.writes ? 'dim' : ''),
           cell(phlLabel(r)),
           cell([...r.origins].join(', ')),
+          cell(usedByLabel(r), 'number'),
         ]
       )
     );
@@ -228,10 +356,23 @@ function renderResources(list) {
   return rows.length;
 }
 
+function initiatorCell(event) {
+  const td = cell('');
+  const line = event.initiator?.[0];
+  if (!line) return td;
+  td.title = line.replace(/^at /, '');
+  td.append(frameLink(parseFrame(line)));
+  return td;
+}
+
 function renderActivity(events) {
   const rows = [];
-  for (const event of events) {
+  // Navigations only mean something in time order, so sorting by any other
+  // column leaves them out.
+  const byTime = !sorting.activity || sorting.activity.column === 'time';
+  for (const event of sorted(events, 'activity')) {
     if (event.type === 'navigation') {
+      if (!byTime) continue;
       if (!matchesFilter(event.url)) continue;
       const tr = row(event.id, [cell(formatTime(event.time)), cell(`Navigated to ${event.url}`)]);
       tr.className = 'navigation';
@@ -255,7 +396,7 @@ function renderActivity(events) {
         cell(result, `result-${event.result}`),
         cell(formatBytes(event.size), 'number'),
         cell(event.origin),
-        cell(initiatorLabel(event)),
+        initiatorCell(event),
       ])
     );
   }
@@ -285,6 +426,18 @@ function bulletList(items) {
   for (const item of items) {
     const li = document.createElement('li');
     li.textContent = item;
+    ul.append(li);
+  }
+  return ul;
+}
+
+// The initiator's whole stack, each frame linking to its source.
+function stackList(lines) {
+  const ul = document.createElement('ul');
+  ul.className = 'stack';
+  for (const line of lines) {
+    const li = document.createElement('li');
+    li.append(frameLink(parseFrame(line), line.replace(/^at /, '')));
     ul.append(li);
   }
   return ul;
@@ -351,10 +504,11 @@ function renderDetails(events, list) {
         ['Hash', copyable(r.hash)],
         ['Size', formatBytes(r.size)],
         ['Content type', r.mimeType ? `${r.mimeType}${r.sniffed ? ' (sniffed)' : ''}` : '—'],
-        ['Stored', r.stored ? `Yes, ${r.stored} time${r.stored === 1 ? '' : 's'}` : 'No'],
-        ['Stored by', r.storedBy.size ? bulletList([...r.storedBy]) : undefined],
+        ['Writes', String(r.writes)],
+        ['Written by', r.writtenBy.size ? bulletList([...r.writtenBy]) : undefined],
         ['Shared with', describeSharing(r.sharing)],
         ['Public Hash List', phlDetails(r)],
+        ['Used by', usedByDetails(r)],
         ['Served', `${r.served} time${r.served === 1 ? '' : 's'}`],
         [
           'Served to',
@@ -400,9 +554,7 @@ function renderDetails(events, list) {
       ['API', IMPLEMENTATIONS[event.implementation]],
       [
         'Initiator',
-        event.initiator?.length
-          ? Object.assign(document.createElement('pre'), { textContent: event.initiator.join('\n') })
-          : undefined,
+        event.initiator?.length ? stackList(event.initiator) : undefined,
       ],
     ])
   );
@@ -438,6 +590,24 @@ async function requestPublicHashListStatus(download = false) {
   render();
 }
 
+// Asks the extension which origins it has on record for the hashes in the log.
+async function requestUsage() {
+  if (usagePending || !usageStale || !log || isNative()) return;
+  const hashes = [...new Set(log.entries.filter((e) => e.hash).map((e) => e.hash))];
+  usageStale = false;
+  if (!hashes.length) return;
+  usagePending = true;
+  try {
+    const response = await chrome.runtime.sendMessage({ action: 'getHashUsage', data: { hashes } });
+    for (const [hash, origins] of Object.entries(response?.data || {})) usage.set(hash, origins);
+  } catch {
+    // Left as is; the next change to the log asks again.
+  } finally {
+    usagePending = false;
+  }
+  render();
+}
+
 // Batches the renders a burst of recorded operations asks for. A timer, and
 // not requestAnimationFrame(), which does not fire while DevTools is in the
 // background.
@@ -450,8 +620,21 @@ function render() {
   }, 50);
 }
 
+function renderHeaders() {
+  for (const [name, sort] of Object.entries(sorting)) {
+    for (const th of document.querySelectorAll(`#${name}-view th[data-sort]`)) {
+      if (sort?.column === th.dataset.sort) {
+        th.setAttribute('aria-sort', sort.ascending ? 'ascending' : 'descending');
+      } else {
+        th.removeAttribute('aria-sort');
+      }
+    }
+  }
+}
+
 function renderNow() {
   if (!log) return;
+  renderHeaders();
   const events = log.entries;
   const list = resources(events);
   const latest = events.findLast((e) => e.implementation);
@@ -461,6 +644,7 @@ function renderNow() {
   $('#empty').hidden = shown > 0;
   renderDetails(events, list);
   requestPublicHashListStatus();
+  requestUsage();
 }
 
 function showView(name) {
@@ -476,6 +660,19 @@ function showView(name) {
 $('#tab-resources').addEventListener('click', () => showView('resources'));
 $('#tab-activity').addEventListener('click', () => showView('activity'));
 $('#filter').addEventListener('input', renderNow);
+// The first click on a column sorts it ascending, the next ones flip it.
+for (const name of Object.keys(sorting)) {
+  for (const th of document.querySelectorAll(`#${name}-view th[data-sort]`)) {
+    th.addEventListener('click', () => {
+      const current = sorting[name];
+      sorting[name] = {
+        column: th.dataset.sort,
+        ascending: current?.column === th.dataset.sort ? !current.ascending : true,
+      };
+      renderNow();
+    });
+  }
+}
 $('#clear').addEventListener('click', () => {
   selected = null;
   log?.clear();
@@ -493,9 +690,11 @@ document.documentElement.style.colorScheme =
 window.cosDevtoolsAttach = (sharedLog) => {
   if (log === sharedLog) return;
   log = sharedLog;
+  usageStale = true;
   $('#preserve-log').checked = log.preserveLog;
   log.listeners.add((change) => {
     if (change.type === 'clear') selected = null;
+    usageStale = true;
     render();
   });
   render();

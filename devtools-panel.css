@@ -11,6 +11,7 @@
   --text: light-dark(#1f1f1f, #e3e3e3);
   --dim: light-dark(#5f6368, #9aa0a6);
   --row-alt: light-dark(#f5f5f5, #262729);
+  --header-hover: light-dark(#e4e6e8, #35363a);
   --selected: light-dark(#cfe8fc, #0e3c63);
   --hit: light-dark(#137333, #81c995);
   --miss: light-dark(#b06000, #fdd663);
@@ -158,6 +159,36 @@ th {
   background: var(--toolbar);
   border-bottom: 1px solid var(--border);
   font-weight: normal;
+  cursor: default;
+  user-select: none;
+}
+
+/* Sortable headers, after DevTools' data grids: a hover background, and a
+   triangle at the end of the sorted column. */
+th[data-sort] {
+  padding-inline-end: 16px;
+}
+
+th[data-sort]:hover {
+  background: var(--header-hover);
+}
+
+th[aria-sort]::after {
+  content: '';
+  position: absolute;
+  inset-inline-end: 5px;
+  top: calc(50% - 2px);
+  width: 7px;
+  height: 4px;
+  background: var(--dim);
+}
+
+th[aria-sort='ascending']::after {
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+th[aria-sort='descending']::after {
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
 }
 
 tbody tr:nth-child(even) {
@@ -248,14 +279,28 @@ tbody tr[aria-selected='true'] {
   padding-inline-start: 16px;
 }
 
-.details pre {
+.details .stack {
   margin: 0;
+  padding: 0;
+  list-style: none;
   font: 11px ui-monospace, monospace;
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.details button {
+/* Links into the Sources panel, styled like DevTools' own. */
+button.link {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+}
+
+.details button:not(.link) {
   margin-inline-start: 6px;
   background: none;
   border: 1px solid var(--border);

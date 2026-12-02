@@ -32,15 +32,16 @@
           <table>
             <thead>
               <tr>
-                <th>Hash</th>
-                <th class="number">Size</th>
-                <th>Content type</th>
-                <th>Stored</th>
-                <th class="number">Served</th>
-                <th class="number">Misses</th>
-                <th>Shared with</th>
-                <th>Public Hash List</th>
-                <th>Origins</th>
+                <th data-sort="hash">Hash</th>
+                <th data-sort="size" class="number">Size</th>
+                <th data-sort="type">Content type</th>
+                <th data-sort="writes" class="number">Writes</th>
+                <th data-sort="served" class="number">Served</th>
+                <th data-sort="misses" class="number">Misses</th>
+                <th data-sort="sharing">Shared with</th>
+                <th data-sort="phl">Public Hash List</th>
+                <th data-sort="origins">Origins</th>
+                <th data-sort="usedBy" class="number" title="Origins the extension has on record as using this resource, in any tab">Used by</th>
               </tr>
             </thead>
             <tbody id="resources"></tbody>
@@ -50,13 +51,13 @@
           <table>
             <thead>
               <tr>
-                <th>Time</th>
-                <th>Operation</th>
-                <th>Hash</th>
-                <th>Result</th>
-                <th class="number">Size</th>
-                <th>Origin</th>
-                <th>Initiator</th>
+                <th data-sort="time">Time</th>
+                <th data-sort="operation">Operation</th>
+                <th data-sort="hash">Hash</th>
+                <th data-sort="result">Result</th>
+                <th data-sort="size" class="number">Size</th>
+                <th data-sort="origin">Origin</th>
+                <th data-sort="initiator">Initiator</th>
               </tr>
             </thead>
             <tbody id="activity"></tbody>
