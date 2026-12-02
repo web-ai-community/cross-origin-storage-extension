@@ -1281,27 +1281,36 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           break;
         }
         case 'getHashUsage': {
-          // Every origin on record as having used each of the DevTools
-          // panel's `hashes`, across all tabs and past sessions: when each
-          // last used it, how often (up to the access history's limit), and
-          // whether it stored the bytes. Keyed by hash value, like the
-          // records themselves.
+          // What the extension has on record about each of the DevTools
+          // panel's `hashes`, keyed by hash value like the records
+          // themselves. `origins` lists every origin that used it, across all
+          // tabs and past sessions: when each last used it, how often (up to
+          // the access history's limit), and whether it stored the bytes.
+          // `stored` says whether the extension holds the bytes, and if so,
+          // `sharing` is who may read them, as an `origins` value ('*', a
+          // list, or null for same site), and `pendingGlobal` the top-level
+          // sites where a '*' write waits for a user interaction.
           const { hashes = [] } = data || {};
           const usage = {};
           for (const hash of hashes.slice(0, 1000)) {
             if (typeof hash !== 'string') continue;
             const storers = new Set(resourceManager.getStoringOrigins(hash));
             const origins = new Set([...resourceManager.getOriginsByHash(hash), ...storers]);
-            usage[hash] = [...origins].map((origin) => {
-              const history = resourceManager.getAccessHistory(origin, hash);
-              return {
-                origin,
-                lastAccess: history[0] ?? null,
-                accesses: history.length,
-                capped: history.length >= resourceManager.historyLimit,
-                stored: storers.has(origin),
-              };
-            });
+            usage[hash] = {
+              stored: storers.size > 0,
+              sharing: resourceManager.getVisibility(hash) ?? null,
+              pendingGlobal: await mitigations.pendingGlobalSites(hash),
+              origins: [...origins].map((origin) => {
+                const history = resourceManager.getAccessHistory(origin, hash);
+                return {
+                  origin,
+                  lastAccess: history[0] ?? null,
+                  accesses: history.length,
+                  capped: history.length >= resourceManager.historyLimit,
+                  stored: storers.has(origin),
+                };
+              }),
+            };
           }
           responseData = usage;
           break;

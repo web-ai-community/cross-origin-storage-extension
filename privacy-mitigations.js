@@ -204,6 +204,14 @@ export class PrivacyMitigations {
     return false;
   }
 
+  /** The top-level sites under which a "*" write of `hash` waits. */
+  async pendingGlobalSites(hash) {
+    await this.ready();
+    return Object.keys(this.pendingGlobal).filter((partition) =>
+      this.pendingGlobal[partition].includes(hash)
+    );
+  }
+
   /**
    * Records a user interaction with the page in `tabId`, whose top-level site
    * is `partition`, and returns the hashes that were waiting for one on that

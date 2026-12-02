@@ -152,6 +152,7 @@ function resources(events) {
         misses: 0,
         errors: 0,
         sharing: undefined,
+        requested: false,
         origins: new Set(),
         first: event.time,
         last: event.time,
@@ -168,6 +169,7 @@ function resources(events) {
     if (event.type === 'lookup' && event.result === 'miss') resource.misses++;
     if (event.type === 'create' || event.type === 'store') {
       resource.sharing = event.origins;
+      resource.requested = true;
     }
     if (event.type === 'store' && event.result === 'stored') {
       resource.writes++;
@@ -194,9 +196,9 @@ const SORT_KEYS = {
     writes: (r) => r.writes,
     served: (r) => r.served,
     misses: (r) => r.misses,
-    sharing: (r) => describeSharing(r.sharing),
+    sharing: (r) => sharingLabel(r),
     phl: (r) => phlLabel(r),
-    usedBy: (r) => usage.get(r.hash)?.length,
+    usedBy: (r) => usage.get(r.hash)?.origins.length,
     origins: (r) => [...r.origins].join(', '),
   },
   activity: {
@@ -249,6 +251,9 @@ function row(key, cells) {
   tr.append(...cells);
   tr.addEventListener('click', () => {
     selected = { key, view };
+    // Picks up what changed outside the log, such as a '*' write the user
+    // released by interacting with the page.
+    usageStale = true;
     renderNow();
   });
   return tr;
@@ -268,16 +273,42 @@ function isNative() {
 }
 
 function usedByLabel(resource) {
-  if (isNative()) return '—';
-  return usage.get(resource.hash)?.length.toString() ?? '';
+  return usage.get(resource.hash)?.origins.length.toString() ?? '';
+}
+
+// Who may read the resource, from the extension's records. Only the polyfill
+// keeps them, and a page's own `origins` request can only widen what is
+// stored, so without them this stays empty. A '*' write that waits for a
+// user interaction names the sites it waits on in `detailed` form.
+function sharingLabel(resource, detailed = false) {
+  if (isNative()) return '';
+  const record = usage.get(resource.hash);
+  if (!record?.stored) return '';
+  const current = describeSharing(record.sharing ?? undefined);
+  if (!record.pendingGlobal.length || record.sharing === '*') return current;
+  return detailed
+    ? `Any origin, once the user interacts with a page on ${record.pendingGlobal.join(', ')}. ` +
+        `Until then: ${current}`
+    : `Any origin after user interaction (${current} until then)`;
+}
+
+// What the page asked for, shown when it differs from what is stored.
+function requestedSharing(resource) {
+  if (!resource.requested) return undefined;
+  const requested = describeSharing(resource.sharing);
+  const record = usage.get(resource.hash);
+  if (!isNative() && record?.stored && requested === describeSharing(record.sharing ?? undefined)) {
+    return undefined;
+  }
+  return requested;
 }
 
 // Each origin the extension has on record for the resource, the most recent
 // first, as `origin`, then whether it stored the file and when it last used
 // it.
 function usedByDetails(resource) {
-  if (isNative()) return "Not available with the browser's built-in API";
-  const origins = usage.get(resource.hash);
+  if (isNative()) return undefined;
+  const origins = usage.get(resource.hash)?.origins;
   if (!origins) return 'Checking…';
   if (!origins.length) return 'None on record';
   // The origin the inspected tab is on now. With the log preserved, the
@@ -331,9 +362,16 @@ function renderReport(events, list) {
 }
 
 function renderResources(list) {
+  // The browser's own implementation keeps who may read a file, and who used
+  // it, to itself, so those columns only show with the polyfill.
+  const native = isNative();
+  for (const column of ['sharing', 'usedBy']) {
+    $(`#resources-view th[data-sort="${column}"]`).hidden = native;
+  }
+  if (native && ['sharing', 'usedBy'].includes(sorting.resources?.column)) sorting.resources = null;
   const rows = sorted(list, 'resources')
     .filter((r) =>
-      matchesFilter([r.algorithm, r.hash, r.mimeType, ...r.origins, describeSharing(r.sharing)].join(' '))
+      matchesFilter([r.algorithm, r.hash, r.mimeType, ...r.origins, sharingLabel(r)].join(' '))
     )
     .map((r) =>
       row(
@@ -345,11 +383,11 @@ function renderResources(list) {
           cell(String(r.writes), 'number'),
           cell(String(r.served), 'number'),
           cell(String(r.misses), 'number'),
-          cell(describeSharing(r.sharing), r.sharing === undefined && !r.writes ? 'dim' : ''),
+          native ? null : cell(sharingLabel(r)),
           cell(phlLabel(r)),
           cell([...r.origins].join(', ')),
-          cell(usedByLabel(r), 'number'),
-        ]
+          native ? null : cell(usedByLabel(r), 'number'),
+        ].filter(Boolean)
       )
     );
   $('#resources').replaceChildren(...rows);
@@ -506,7 +544,8 @@ function renderDetails(events, list) {
         ['Content type', r.mimeType ? `${r.mimeType}${r.sniffed ? ' (sniffed)' : ''}` : '—'],
         ['Writes', String(r.writes)],
         ['Written by', r.writtenBy.size ? bulletList([...r.writtenBy]) : undefined],
-        ['Shared with', describeSharing(r.sharing)],
+        ['Shared with', sharingLabel(r, true)],
+        ['Asked to share with', requestedSharing(r)],
         ['Public Hash List', phlDetails(r)],
         ['Used by', usedByDetails(r)],
         ['Served', `${r.served} time${r.served === 1 ? '' : 's'}`],
@@ -546,7 +585,7 @@ function renderDetails(events, list) {
       ['Size', event.size !== undefined ? formatBytes(event.size) : undefined],
       ['Content type', event.mimeType ? `${event.mimeType}${event.sniffed ? ' (sniffed)' : ''}` : undefined],
       [
-        'Shared with',
+        'Asked to share with',
         event.type === 'create' || event.type === 'store' ? describeSharing(event.origins) : undefined,
       ],
       ['Origin', event.origin],
@@ -599,7 +638,7 @@ async function requestUsage() {
   usagePending = true;
   try {
     const response = await chrome.runtime.sendMessage({ action: 'getHashUsage', data: { hashes } });
-    for (const [hash, origins] of Object.entries(response?.data || {})) usage.set(hash, origins);
+    for (const [hash, record] of Object.entries(response?.data || {})) usage.set(hash, record);
   } catch {
     // Left as is; the next change to the log asks again.
   } finally {
