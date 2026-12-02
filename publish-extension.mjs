@@ -1293,7 +1293,9 @@ async function publishSafariInCloud(options) {
   ]);
 
   // `gh workflow run` doesn't say which run it started, so find the newest
-  // dispatch of this workflow on the branch since then.
+  // dispatch of this workflow on the branch since then. The branch and event
+  // are matched here, since the API's --branch and --event filters can leave
+  // out runs for many minutes after they start.
   let run;
   for (const deadline = Date.now() + WORKFLOW_RUN_TIMEOUT_MS; !run && Date.now() < deadline; ) {
     await sleep(WORKFLOW_RUN_POLL_MS);
@@ -1303,17 +1305,18 @@ async function publishSafariInCloud(options) {
         'list',
         '--workflow',
         SAFARI_WORKFLOW,
-        '--branch',
-        branch,
-        '--event',
-        'workflow_dispatch',
         '--limit',
-        '5',
+        '10',
         '--json',
-        'databaseId,createdAt,url',
+        'databaseId,createdAt,url,headBranch,event',
       ])
     );
-    run = runs.find((candidate) => Date.parse(candidate.createdAt) >= startedAt);
+    run = runs.find(
+      (candidate) =>
+        candidate.headBranch === branch &&
+        candidate.event === 'workflow_dispatch' &&
+        Date.parse(candidate.createdAt) >= startedAt
+    );
   }
   if (!run) {
     throw new Error(`The workflow run didn't show up. Look for it with: gh run list --workflow ${SAFARI_WORKFLOW}`);
