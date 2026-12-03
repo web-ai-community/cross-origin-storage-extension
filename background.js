@@ -87,6 +87,8 @@ chrome.runtime.onInstalled.addListener(async ({ reason }) => {
       phlGateOnByDefault: true,
     });
   } else if (reason === 'update') {
+    // Settings of the simulated permission prompt, which is gone.
+    await chrome.storage.local.remove(['showPrompt', 'cosPermissions']);
     // The gate used to be opt-in. It is the mitigation every other one
     // builds on, so an update switches it on once, and leaves any later
     // choice in options.html alone.

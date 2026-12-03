@@ -863,7 +863,7 @@
     return handles;
   }
 
-  async function requestFileHandlesWithOptionalPrompt(
+  async function requestHandlesFromBridge(
     hashes,
     create = false,
     origins = undefined
@@ -919,7 +919,7 @@
       );
     }
     const request = cosValidateRequest(hash, options, methodName);
-    const [handle] = await requestFileHandlesWithOptionalPrompt(
+    const [handle] = await requestHandlesFromBridge(
       [request.hash],
       request.create,
       request.origins
@@ -952,7 +952,7 @@
         _validateHash(hash, 'requestFileHandles');
       }
       const { create = false } = options;
-      return requestFileHandlesWithOptionalPrompt(hashes, create);
+      return requestHandlesFromBridge(hashes, create);
     },
 
     // Not part of the COS explainer's public surface — a private, debug-only
@@ -1758,7 +1758,7 @@ try { importScripts(${JSON.stringify(absURL)}); } catch (e) { console.error(e); 
               try {
                 let result;
                 if (action === 'requestFileHandle') {
-                  const handles = await requestFileHandlesWithOptionalPrompt(
+                  const handles = await requestHandlesFromBridge(
                     data.hashes,
                     data.create,
                     data.origins
@@ -1999,9 +1999,9 @@ ${loader}`;
                 try {
                   let result;
                   if (action === 'requestFileHandle') {
-                    // Run the full permission flow (including any dialog) on the
-                    // main thread, then give the worker opaque handle IDs to use.
-                    const handles = await requestFileHandlesWithOptionalPrompt(
+                    // Request the handles on the main thread, then give the
+                    // worker opaque handle IDs to use.
+                    const handles = await requestHandlesFromBridge(
                       data.hashes,
                       data.create,
                       data.origins
