@@ -1,0 +1,23 @@
+Implements the proposed Cross-Origin Storage API, which lets websites share large files, like AI models, so your browser downloads and stores each one only once.
+
+Modern web applications often rely on very large files. By default, a web browser downloads a separate copy of these files for each website that uses them. This leads to slower load times, more data usage, and duplicate copies that take up disk space.
+
+This extension creates a shared storage system within the browser, based on a proposed new web standard. When a website needs a large, common file, it can check whether that file is already stored. If an identical copy is there, the website uses it and skips the download.
+
+Key features and benefits:
+
+• Faster load times: Websites load more quickly when the large files they need are already on your device.
+
+• Reduced data usage: A file that many websites use is downloaded once.
+
+• Efficient disk space: Only one copy of a shared file is stored.
+
+• Privacy protections: A stored file is only available to the site that stored it, unless that site chooses to share it. A file shared with every site is only revealed to other sites if it is on the Public Hash List of widely used files, and only after you interact with the site that stored it. Lookup budgets and write limits restrict how much a site can learn about the files other sites stored. You can adjust each protection in the extension's options.
+
+• File integrity: Cryptographic hashes verify that a shared file's contents are exactly what the website expects.
+
+• Storage management: The extension's popup lists the stored files by website and by file, shows statistics, and lets you delete files.
+
+• Lower energy consumption: Less data over the network means less energy used.
+
+Source code on GitHub: https://github.com/web-ai-community/cross-origin-storage-extension
