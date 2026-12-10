@@ -1013,12 +1013,18 @@ async function submitSafariPlatform(app, plan, platform, releaseNotes) {
     `/v1/appStoreVersions/${versionId}/appStoreVersionLocalizations?fields[appStoreVersionLocalizations]=locale`,
     `Fetching the ${label} localizations`
   );
+  // Apple locks a released version's description, so each new version
+  // carries the listing text from store-assets/, which is in English.
+  const description = readFileSync(join(REPO_ROOT, 'store-assets', 'description-safari.txt'), 'utf8').trim();
   for (const localization of localizations.data) {
+    const { locale } = localization.attributes;
+    const attributes = { whatsNew: releaseNotes };
+    if (locale.startsWith('en')) attributes.description = description;
     await ascRequest(
       'PATCH',
       `/v1/appStoreVersionLocalizations/${localization.id}`,
-      `Setting What's New (${localization.attributes.locale}) for ${label}`,
-      { data: { type: 'appStoreVersionLocalizations', id: localization.id, attributes: { whatsNew: releaseNotes } } }
+      `Setting the listing text (${locale}) for ${label}`,
+      { data: { type: 'appStoreVersionLocalizations', id: localization.id, attributes } }
     );
   }
 
